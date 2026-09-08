@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import api from "@/lib/api";
-import { LetterBadge, GRADE_COLORS } from "@/lib/grades";
+import { LetterBadge, GRADE_COLORS, MiniLetter } from "@/lib/grades";
 import {
   Select,
   SelectContent,
@@ -84,12 +84,15 @@ export default function Reports() {
             </div>
           </div>
 
-          <div className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="mt-6 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
             <Table>
               <TableHeader>
                 <TableRow className="bg-slate-50">
                   <TableHead className="w-12">#</TableHead>
-                  <TableHead>Nama Siswa</TableHead>
+                  <TableHead className="min-w-[160px]">Nama Siswa</TableHead>
+                  {(data?.assignments || []).map((a) => (
+                    <TableHead key={a.id} className="text-center text-emerald-700">{a.name}</TableHead>
+                  ))}
                   <TableHead className="text-center">Tugas</TableHead>
                   <TableHead className="text-center">UH</TableHead>
                   <TableHead className="text-center">UAS</TableHead>
@@ -102,9 +105,23 @@ export default function Reports() {
                   <TableRow key={r.student_id} data-testid={`report-row-${r.student_id}`}>
                     <TableCell className="text-slate-400">{i + 1}</TableCell>
                     <TableCell className="font-medium text-slate-800">{r.name}</TableCell>
-                    <TableCell className="text-center text-slate-500">{r.tugas_avg}</TableCell>
-                    <TableCell className="text-center text-slate-500">{r.uh_avg}</TableCell>
-                    <TableCell className="text-center text-slate-500">{r.uas_avg}</TableCell>
+                    {(data?.assignments || []).map((a) => (
+                      <TableCell key={a.id} className="text-center">
+                        <div className="flex flex-col items-center">
+                          <span className="text-slate-600">{r.tugas?.[a.id] ?? "-"}</span>
+                          <MiniLetter score={r.tugas?.[a.id]} testid={`report-tugas-letter-${r.student_id}-${a.id}`} />
+                        </div>
+                      </TableCell>
+                    ))}
+                    <TableCell className="text-center text-slate-500">
+                      <div className="flex flex-col items-center">{r.tugas_avg}<MiniLetter score={r.tugas_avg} /></div>
+                    </TableCell>
+                    <TableCell className="text-center text-slate-500">
+                      <div className="flex flex-col items-center">{r.uh_avg}<MiniLetter score={r.uh_avg} /></div>
+                    </TableCell>
+                    <TableCell className="text-center text-slate-500">
+                      <div className="flex flex-col items-center">{r.uas_avg}<MiniLetter score={r.uas_avg} /></div>
+                    </TableCell>
                     <TableCell className="text-center font-head font-bold text-slate-900">{r.final}</TableCell>
                     <TableCell className="text-center">
                       <div className="flex justify-center">

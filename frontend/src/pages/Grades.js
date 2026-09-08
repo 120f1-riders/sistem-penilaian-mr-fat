@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import api, { apiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { LetterBadge } from "@/lib/grades";
+import { LetterBadge, MiniLetter } from "@/lib/grades";
 import { ArrowLeft, Save, Settings2, Users } from "lucide-react";
 import { toast } from "sonner";
 
@@ -207,13 +207,16 @@ export default function Grades() {
                       <td className="sticky left-0 z-10 bg-white px-4 py-2 font-medium text-slate-800">{r.name}</td>
                       {assignments.map((a) => (
                         <td key={a.id} className="px-2 py-2 text-center">
-                          <input
-                            type="number"
-                            data-testid={`input-tugas-${r.student_id}-${a.id}`}
-                            className={cellInput}
-                            value={r.tugas[a.id] ?? ""}
-                            onChange={(e) => setTugas(r.student_id, a.id, e.target.value)}
-                          />
+                          <div className="flex flex-col items-center">
+                            <input
+                              type="number"
+                              data-testid={`input-tugas-${r.student_id}-${a.id}`}
+                              className={cellInput}
+                              value={r.tugas[a.id] ?? ""}
+                              onChange={(e) => setTugas(r.student_id, a.id, e.target.value)}
+                            />
+                            <MiniLetter score={r.tugas[a.id]} testid={`tugas-letter-${r.student_id}-${a.id}`} />
+                          </div>
                         </td>
                       ))}
                       {exams.map((e) =>
@@ -229,9 +232,15 @@ export default function Grades() {
                           </td>
                         ))
                       )}
-                      <td className="px-3 py-2 text-center text-slate-500">{c.tugas_avg}</td>
-                      <td className="px-3 py-2 text-center text-slate-500">{c.uh_avg}</td>
-                      <td className="px-3 py-2 text-center text-slate-500">{c.uas_avg}</td>
+                      <td className="px-3 py-2 text-center text-slate-500">
+                        <div className="flex flex-col items-center">{c.tugas_avg}<MiniLetter score={c.tugas_avg} /></div>
+                      </td>
+                      <td className="px-3 py-2 text-center text-slate-500">
+                        <div className="flex flex-col items-center">{c.uh_avg}<MiniLetter score={c.uh_avg} /></div>
+                      </td>
+                      <td className="px-3 py-2 text-center text-slate-500">
+                        <div className="flex flex-col items-center">{c.uas_avg}<MiniLetter score={c.uas_avg} /></div>
+                      </td>
                       <td className="px-3 py-2 text-center font-head text-base font-bold text-slate-900" data-testid={`final-${r.student_id}`}>
                         {c.final}
                       </td>

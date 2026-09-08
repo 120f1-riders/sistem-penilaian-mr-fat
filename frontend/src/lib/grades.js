@@ -25,3 +25,25 @@ export function LetterBadge({ letter, className = "" }) {
     </span>
   );
 }
+
+export function letterOf(score) {
+  if (score >= 93) return "M";
+  if (score >= 85) return "A";
+  if (score >= 78) return "B";
+  if (score >= 70) return "L";
+  return "Z";
+}
+
+export function MiniLetter({ score, testid }) {
+  if (score === "" || score === null || score === undefined || isNaN(Number(score))) return null;
+  const letter = letterOf(Number(score));
+  const c = GRADE_COLORS[letter];
+  return (
+    <span
+      data-testid={testid}
+      className={`mt-1 inline-flex h-5 min-w-[20px] items-center justify-center rounded px-1 text-[11px] font-bold ${c.bg} ${c.text}`}
+    >
+      {letter}
+    </span>
+  );
+}
