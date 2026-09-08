@@ -1,0 +1,138 @@
+{
+  "theme": "Light",
+  "archetype": "Organic & Earthy / Modern SaaS Minimalist",
+  "typography": {
+    "fonts": {
+      "headings": {
+        "family": "Outfit",
+        "weights": ["400", "600", "700"],
+        "css_import": "@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&display=swap');"
+      },
+      "body": {
+        "family": "IBM Plex Sans",
+        "weights": ["400", "500"],
+        "css_import": "@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&display=swap');"
+      },
+      "mono": {
+        "family": "IBM Plex Mono",
+        "weights": ["400", "500"],
+        "css_import": "@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap');"
+      }
+    },
+    "scale": {
+      "h1": "text-4xl sm:text-5xl font-bold tracking-tight text-slate-900",
+      "h2": "text-2xl sm:text-3xl font-semibold tracking-tight text-slate-800",
+      "h3": "text-xl sm:text-2xl font-semibold text-slate-800",
+      "h4": "text-lg font-medium text-slate-800",
+      "body": "text-base text-slate-600 leading-relaxed",
+      "small": "text-sm text-slate-500",
+      "overline": "text-xs font-semibold uppercase tracking-[0.2em] text-emerald-600"
+    },
+    "rules": [
+      "Use Outfit for all headings to give a modern, geometric, yet friendly feel suitable for education.",
+      "Use IBM Plex Sans for tables, inputs, and standard content for high legibility.",
+      "Do NOT use Inter, Roboto, or Open Sans for headings."
+    ]
+  },
+  "colors": {
+    "brand": {
+      "primary": "#10B981", 
+      "primary_hover": "#059669",
+      "primary_active": "#047857",
+      "secondary": "#064E3B",
+      "accent": "#34D399"
+    },
+    "neutral": {
+      "background": "#F8FAF9",
+      "surface": "#FFFFFF",
+      "border": "#E2E8F0",
+      "text_main": "#0F172A",
+      "text_muted": "#64748B"
+    },
+    "grades": {
+      "M": "#10B981", 
+      "A": "#3B82F6",
+      "B": "#8B5CF6",
+      "L": "#F59E0B",
+      "Z": "#EF4444"
+    },
+    "rules": [
+      "No full-screen gradients. Keep the background soft neutral/bone-white (#F8FAF9) and use green primarily for interactions (buttons, active states, progress indicators).",
+      "Ensure text meets APCA standards. White text on primary green buttons is mandatory.",
+      "Do not use teal (#1B93A4)."
+    ]
+  },
+  "layouts": {
+    "spacing": "Generous Spacing Philosophy. Use p-6, p-8, and p-12 extensively for layout margins to prevent cramping.",
+    "grids": [
+      "High Density Grid for the Dashboard: grid-cols-1 md:grid-cols-3 lg:grid-cols-4 with gap-6. Keep it crisp.",
+      "Batch Input Tables: Maximize screen width. Use sticky headers and sticky first columns for student names.",
+      "Form configurations (Weights, Rubrics): Use a 2-column bento layout on desktop where config is on the left (col-span-1) and preview/summary is on the right (col-span-2)."
+    ],
+    "surface": {
+      "cards": "Subtle roundness (rounded-xl), max 8px border-radius. Avoid heavy drop shadows. Use 1px solid borders (#E2E8F0) and shadow-sm for depth.",
+      "headers": "If content scrolls beneath, use Crystal Glass: bg-white/70 backdrop-blur-xl border-b border-slate-200.",
+      "inputs": "Clean, flat inputs with border-slate-300. focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500."
+    }
+  },
+  "motion": {
+    "interactions": [
+      "Hover states on buttons: -translate-y-[1px] shadow-md transition-all duration-200.",
+      "Dropdowns & Modals: Animate in with scale-95 opacity-0 to scale-100 opacity-100.",
+      "Row hover in tables: bg-slate-50 transition-colors duration-150."
+    ],
+    "rules": [
+      "Exclude transforms from universal transitions. Always target specific properties like transition-colors or transition-transform.",
+      "Respect prefers-reduced-motion."
+    ]
+  },
+  "components": {
+    "tables": "Essential for batch grading. Must include sticky headers. Rows should have hover states. Do not wrap table text abruptly; allow horizontal scroll in the table container if necessary.",
+    "forms": "Use Shadcn Form architecture. Input fields should be full width within their grid cells.",
+    "buttons": "Pill-shaped (rounded-full) for primary CTAs like 'Simpan Nilai' (Save Grades). Slightly rounded (rounded-md) for secondary actions like filters.",
+    "badges": "Use colored badges for Letter Grades (M, A, B, L, Z) utilizing the grade color palette.",
+    "charts": "Use Recharts (via Shadcn) for grade distribution analytics on the recap/report view."
+  },
+  "accessibility": {
+    "testing_attributes": "All interactive elements, buttons, inputs, links, and forms MUST include data-testid. Format: role-based kebab-case (e.g., data-testid='login-submit-button', data-testid='input-nilai-tugas').",
+    "focus": "Elements must have visible focus rings.",
+    "contrast": "Text contrast must meet at least WCAG AA."
+  },
+  "media": {
+    "image_urls": {
+      "login_background": {
+        "url": "https://images.unsplash.com/photo-1711025372958-db48a4fe0ba1?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2NDN8MHwxfHNlYXJjaHwxfHxhYnN0cmFjdCUyMGdyZWVuJTIwdG9wb2dyYXBoaWMlMjBsYW5kc2NhcGV8ZW58MHx8fHwxNzg4ODM4MzY1fDA&ixlib=rb-4.1.0&q=85",
+        "description": "Abstract green topographic landscape",
+        "usage": "Use as a split-screen background on the right/left side of the Login/Register page. Overlay with bg-emerald-900/40 for text contrast."
+      },
+      "empty_state_classroom": {
+        "url": "https://images.unsplash.com/photo-1740635341299-3b8e3490f546?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2MTJ8MHwxfHNlYXJjaHwyfHx0ZWFjaGVyJTIwY2xhc3Nyb29tJTIwbW9kZXJufGVufDB8fHx8MTc4ODgzODM2NXww&ixlib=rb-4.1.0&q=85",
+        "description": "Modern classroom",
+        "usage": "Use in empty states for 'Belum ada kelas' (No class selected) or onboarding."
+      }
+    },
+    "icons": {
+      "library": "lucide-react",
+      "instruction": "Use Lucide icons for standard actions (Plus, Trash, ChevronDown, Check, Users). Keep stroke-width to 1.5 or 2 for a clean, modern aesthetic."
+    }
+  },
+  "instructions_to_main_agent": [
+    "Write .js files for React components, do not use .tsx.",
+    "Use pure Tailwind CSS for layout over opinionated HTML wrappers.",
+    "Implement a responsive sidebar for navigation (Super Admin: User Management, Roles; Guru: Class selection, Grades, Reports).",
+    "Never use transparent backgrounds for headers/dropdowns. Use glassmorphism or solid backgrounds.",
+    "For the dynamic exam rubric builder (Romawi I, II, etc.), allow adding/removing sections dynamically with React state.",
+    "Auto-calculate the final score securely: Weight(Tugas)*Tugas_Avg + Weight(UH)*UH_Avg + Weight(UAS)*UAS_Avg.",
+    "Implement the Letter Grade Badge clearly (M: 93-100, A: 85-92, B: 78-84, L: 70-77, Z: <70).",
+    "Add 'data-testid' to every interactive element (inputs, buttons, select menus) for testing purposes."
+  ],
+  "UNIVERSAL GUIDELINES FOR MAIN AGENT": [
+    "Do not make generic centered layouts. Use grid/flex-based asymmetric or strictly aligned layouts.",
+    "Create depth through layered design elements with z-index hierarchy, not just flat UI.",
+    "Use 2-3x more spacing than feels comfortable. Cramped designs look cheap.",
+    "DO NOT apply universal transitions (transition: all). Use specific property transitions.",
+    "DO NOT center align the app container (.App { text-align: center; } is banned).",
+    "Use sonner for toasts notifications.",
+    "Never use AI assistant Emoji characters (🤖🧠💭💡) as icons."
+  ]
+}

@@ -1,0 +1,658 @@
+from dotenv import load_dotenv
+from pathlib import Path
+import os
+
+ROOT_DIR = Path(__file__).parent
+load_dotenv(ROOT_DIR / ".env")
+
+from fastapi import FastAPI, APIRouter, Request, HTTPException, Depends
+from starlette.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic import BaseModel, Field, EmailStr, BeforeValidator
+from typing import List, Optional, Dict, Annotated, Any
+from datetime import datetime, timezone, timedelta
+from bson import ObjectId
+import logging
+import bcrypt
+import jwt
+
+# ---------------------------------------------------------------------------
+# DB
+# ---------------------------------------------------------------------------
+mongo_url = os.environ["MONGO_URL"]
+client = AsyncIOMotorClient(mongo_url)
+db = client[os.environ["DB_NAME"]]
+
+JWT_ALGORITHM = "HS256"
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("penilaian")
+
+app = FastAPI(title="Sistem Penilaian Siswa")
+api = APIRouter(prefix="/api")
+
+# ---------------------------------------------------------------------------
+# Helpers: Mongo <-> Pydantic
+# ---------------------------------------------------------------------------
+PyObjectId = Annotated[str, BeforeValidator(str)]
+
+
+def oid(v: str) -> ObjectId:
+    try:
+        return ObjectId(v)
+    except Exception:
+        raise HTTPException(status_code=400, detail="ID tidak valid")
+
+
+def clean(doc: dict) -> dict:
+    if not doc:
+        return doc
+    doc = dict(doc)
+    if "_id" in doc:
+        doc["id"] = str(doc.pop("_id"))
+    doc.pop("password_hash", None)
+    return doc
+
+
+# ---------------------------------------------------------------------------
+# Auth utilities
+# ---------------------------------------------------------------------------
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+def verify_password(plain: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+    except Exception:
+        return False
+
+
+def get_jwt_secret() -> str:
+    return os.environ["JWT_SECRET"]
+
+
+def create_access_token(user_id: str, email: str, role: str) -> str:
+    payload = {
+        "sub": user_id,
+        "email": email,
+        "role": role,
+        "exp": datetime.now(timezone.utc) + timedelta(days=7),
+        "type": "access",
+    }
+    return jwt.encode(payload, get_jwt_secret(), algorithm=JWT_ALGORITHM)
+
+
+async def get_current_user(request: Request) -> dict:
+    token = request.cookies.get("access_token")
+    if not token:
+        auth = request.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            token = auth[7:]
+    if not token:
+        raise HTTPException(status_code=401, detail="Belum login")
+    try:
+        payload = jwt.decode(token, get_jwt_secret(), algorithms=[JWT_ALGORITHM])
+        user = await db.users.find_one({"_id": ObjectId(payload["sub"])})
+        if not user:
+            raise HTTPException(status_code=401, detail="User tidak ditemukan")
+        return clean(user)
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Sesi berakhir, silakan login ulang")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Token tidak valid")
+
+
+async def require_super_admin(user: dict = Depends(get_current_user)) -> dict:
+    if user.get("role") != "super_admin":
+        raise HTTPException(status_code=403, detail="Hanya untuk Super Admin")
+    return user
+
+
+# ---------------------------------------------------------------------------
+# Models
+# ---------------------------------------------------------------------------
+ROLES = {"super_admin", "guru", "wali_kelas"}
+
+
+class RegisterInput(BaseModel):
+    name: str
+    email: EmailStr
+    password: str
+    role: str = "guru"
+
+
+class LoginInput(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class UpdateUserInput(BaseModel):
+    name: Optional[str] = None
+    role: Optional[str] = None
+
+
+class ClassInput(BaseModel):
+    name: str
+    wali_kelas_id: Optional[str] = None
+
+
+class StudentInput(BaseModel):
+    name: str
+    nis: Optional[str] = ""
+
+
+class StudentsBatchInput(BaseModel):
+    students: List[StudentInput]
+
+
+class Weights(BaseModel):
+    tugas: float = 30
+    uh: float = 30
+    uas: float = 40
+
+
+class SubjectInput(BaseModel):
+    name: str
+    class_id: str
+    weights: Weights = Field(default_factory=Weights)
+
+
+class AssignmentInput(BaseModel):
+    name: str
+
+
+class ExamSection(BaseModel):
+    id: str
+    name: str
+    jumlah_soal: int = 0
+    bobot_per_soal: float = 0
+
+
+class ExamInput(BaseModel):
+    name: str
+    type: str  # UH | UAS
+    sections: List[ExamSection] = []
+
+
+class GradeSaveInput(BaseModel):
+    student_id: str
+    tugas: Dict[str, float] = {}
+    exams: Dict[str, Dict[str, float]] = {}
+
+
+class GradesBatchInput(BaseModel):
+    subject_id: str
+    grades: List[GradeSaveInput]
+
+
+# ---------------------------------------------------------------------------
+# Grade calculation
+# ---------------------------------------------------------------------------
+def letter_grade(score: float) -> Dict[str, str]:
+    if score >= 93:
+        return {"letter": "M", "label": "Memuaskan / Sangat Baik"}
+    if score >= 85:
+        return {"letter": "A", "label": "Amat Baik"}
+    if score >= 78:
+        return {"letter": "B", "label": "Baik"}
+    if score >= 70:
+        return {"letter": "L", "label": "Lulus / Cukup"}
+    return {"letter": "Z", "label": "Kurang / Perlu Perbaikan"}
+
+
+def exam_max(exam: dict) -> float:
+    return sum((s.get("jumlah_soal", 0) or 0) * (s.get("bobot_per_soal", 0) or 0) for s in exam.get("sections", []))
+
+
+def exam_scaled_score(exam: dict, scores: Dict[str, float]) -> float:
+    total_max = exam_max(exam)
+    if total_max <= 0:
+        return 0.0
+    achieved = sum(float(scores.get(s["id"], 0) or 0) for s in exam.get("sections", []))
+    return round(min(achieved, total_max) / total_max * 100, 2)
+
+
+def compute_student(subject: dict, assignments: List[dict], exams: List[dict], grade: dict) -> dict:
+    tugas_scores = (grade or {}).get("tugas", {})
+    exam_scores = (grade or {}).get("exams", {})
+
+    # Tugas average (each 0-100)
+    if assignments:
+        vals = [float(tugas_scores.get(str(a["_id"]), 0) or 0) for a in assignments]
+        tugas_avg = round(sum(vals) / len(vals), 2)
+    else:
+        tugas_avg = 0.0
+
+    uh_exams = [e for e in exams if e.get("type") == "UH"]
+    uas_exams = [e for e in exams if e.get("type") == "UAS"]
+
+    def comp(ex_list):
+        if not ex_list:
+            return 0.0
+        vals = [exam_scaled_score(e, exam_scores.get(str(e["_id"]), {})) for e in ex_list]
+        return round(sum(vals) / len(vals), 2)
+
+    uh_avg = comp(uh_exams)
+    uas_avg = comp(uas_exams)
+
+    w = subject.get("weights", {})
+    wt = float(w.get("tugas", 0)) / 100
+    wuh = float(w.get("uh", 0)) / 100
+    wuas = float(w.get("uas", 0)) / 100
+
+    final = round(tugas_avg * wt + uh_avg * wuh + uas_avg * wuas, 2)
+    lg = letter_grade(final)
+    return {
+        "tugas_avg": tugas_avg,
+        "uh_avg": uh_avg,
+        "uas_avg": uas_avg,
+        "final": final,
+        "letter": lg["letter"],
+        "label": lg["label"],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Auth routes
+# ---------------------------------------------------------------------------
+@api.post("/auth/register")
+async def register(inp: RegisterInput):
+    email = inp.email.lower()
+    role = inp.role if inp.role in {"guru", "wali_kelas"} else "guru"
+    if await db.users.find_one({"email": email}):
+        raise HTTPException(status_code=400, detail="Email sudah terdaftar")
+    doc = {
+        "name": inp.name,
+        "email": email,
+        "password_hash": hash_password(inp.password),
+        "role": role,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    res = await db.users.insert_one(doc)
+    uid = str(res.inserted_id)
+    token = create_access_token(uid, email, role)
+    return {"token": token, "user": clean({**doc, "_id": res.inserted_id})}
+
+
+@api.post("/auth/login")
+async def login(inp: LoginInput):
+    email = inp.email.lower()
+    user = await db.users.find_one({"email": email})
+    if not user or not verify_password(inp.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Email atau password salah")
+    token = create_access_token(str(user["_id"]), email, user["role"])
+    return {"token": token, "user": clean(user)}
+
+
+@api.get("/auth/me")
+async def me(user: dict = Depends(get_current_user)):
+    return user
+
+
+# ---------------------------------------------------------------------------
+# Users (super admin)
+# ---------------------------------------------------------------------------
+@api.get("/users")
+async def list_users(_: dict = Depends(require_super_admin)):
+    users = await db.users.find().sort("created_at", -1).to_list(1000)
+    return [clean(u) for u in users]
+
+
+@api.patch("/users/{user_id}")
+async def update_user(user_id: str, inp: UpdateUserInput, admin: dict = Depends(require_super_admin)):
+    if user_id == admin["id"] and inp.role and inp.role != "super_admin":
+        raise HTTPException(status_code=400, detail="Tidak bisa mengubah peran akun sendiri")
+    upd = {}
+    if inp.name is not None:
+        upd["name"] = inp.name
+    if inp.role is not None and inp.role in ROLES:
+        upd["role"] = inp.role
+    if upd:
+        await db.users.update_one({"_id": oid(user_id)}, {"$set": upd})
+    u = await db.users.find_one({"_id": oid(user_id)})
+    return clean(u)
+
+
+@api.delete("/users/{user_id}")
+async def delete_user(user_id: str, admin: dict = Depends(require_super_admin)):
+    if user_id == admin["id"]:
+        raise HTTPException(status_code=400, detail="Tidak bisa menghapus akun sendiri")
+    await db.users.delete_one({"_id": oid(user_id)})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Classes
+# ---------------------------------------------------------------------------
+@api.get("/classes")
+async def list_classes(user: dict = Depends(get_current_user)):
+    classes = await db.classes.find().sort("name", 1).to_list(1000)
+    out = []
+    for c in classes:
+        count = await db.students.count_documents({"class_id": str(c["_id"])})
+        wali = None
+        if c.get("wali_kelas_id"):
+            w = await db.users.find_one({"_id": ObjectId(c["wali_kelas_id"])})
+            wali = w["name"] if w else None
+        item = clean(c)
+        item["student_count"] = count
+        item["wali_name"] = wali
+        out.append(item)
+    return out
+
+
+@api.post("/classes")
+async def create_class(inp: ClassInput, user: dict = Depends(get_current_user)):
+    doc = {
+        "name": inp.name,
+        "wali_kelas_id": inp.wali_kelas_id,
+        "created_by": user["id"],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    res = await db.classes.insert_one(doc)
+    return clean({**doc, "_id": res.inserted_id})
+
+
+@api.patch("/classes/{class_id}")
+async def update_class(class_id: str, inp: ClassInput, user: dict = Depends(get_current_user)):
+    await db.classes.update_one(
+        {"_id": oid(class_id)},
+        {"$set": {"name": inp.name, "wali_kelas_id": inp.wali_kelas_id}},
+    )
+    c = await db.classes.find_one({"_id": oid(class_id)})
+    return clean(c)
+
+
+@api.delete("/classes/{class_id}")
+async def delete_class(class_id: str, user: dict = Depends(get_current_user)):
+    await db.classes.delete_one({"_id": oid(class_id)})
+    await db.students.delete_many({"class_id": class_id})
+    subs = await db.subjects.find({"class_id": class_id}).to_list(1000)
+    for s in subs:
+        sid = str(s["_id"])
+        await db.assignments.delete_many({"subject_id": sid})
+        await db.exams.delete_many({"subject_id": sid})
+        await db.grades.delete_many({"subject_id": sid})
+    await db.subjects.delete_many({"class_id": class_id})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Students
+# ---------------------------------------------------------------------------
+@api.get("/classes/{class_id}/students")
+async def list_students(class_id: str, user: dict = Depends(get_current_user)):
+    students = await db.students.find({"class_id": class_id}).sort("name", 1).to_list(2000)
+    return [clean(s) for s in students]
+
+
+@api.post("/classes/{class_id}/students")
+async def add_student(class_id: str, inp: StudentInput, user: dict = Depends(get_current_user)):
+    doc = {"name": inp.name, "nis": inp.nis or "", "class_id": class_id,
+           "created_at": datetime.now(timezone.utc).isoformat()}
+    res = await db.students.insert_one(doc)
+    return clean({**doc, "_id": res.inserted_id})
+
+
+@api.post("/classes/{class_id}/students/batch")
+async def add_students_batch(class_id: str, inp: StudentsBatchInput, user: dict = Depends(get_current_user)):
+    docs = [{"name": s.name, "nis": s.nis or "", "class_id": class_id,
+             "created_at": datetime.now(timezone.utc).isoformat()} for s in inp.students if s.name.strip()]
+    if docs:
+        await db.students.insert_many(docs)
+    return {"inserted": len(docs)}
+
+
+@api.patch("/students/{student_id}")
+async def update_student(student_id: str, inp: StudentInput, user: dict = Depends(get_current_user)):
+    await db.students.update_one({"_id": oid(student_id)}, {"$set": {"name": inp.name, "nis": inp.nis or ""}})
+    s = await db.students.find_one({"_id": oid(student_id)})
+    return clean(s)
+
+
+@api.delete("/students/{student_id}")
+async def delete_student(student_id: str, user: dict = Depends(get_current_user)):
+    await db.students.delete_one({"_id": oid(student_id)})
+    await db.grades.delete_many({"student_id": student_id})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Subjects (mata pelajaran) + weights
+# ---------------------------------------------------------------------------
+@api.get("/subjects")
+async def list_subjects(class_id: Optional[str] = None, user: dict = Depends(get_current_user)):
+    q = {"class_id": class_id} if class_id else {}
+    subs = await db.subjects.find(q).sort("name", 1).to_list(1000)
+    out = []
+    for s in subs:
+        c = await db.classes.find_one({"_id": ObjectId(s["class_id"])})
+        item = clean(s)
+        item["class_name"] = c["name"] if c else None
+        out.append(item)
+    return out
+
+
+def _check_weights(w: Weights):
+    total = round(w.tugas + w.uh + w.uas, 2)
+    if total != 100:
+        raise HTTPException(status_code=400, detail="Total bobot Tugas + UH + UAS harus 100%")
+
+
+@api.post("/subjects")
+async def create_subject(inp: SubjectInput, user: dict = Depends(get_current_user)):
+    _check_weights(inp.weights)
+    doc = {
+        "name": inp.name,
+        "class_id": inp.class_id,
+        "weights": inp.weights.model_dump(),
+        "created_by": user["id"],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    res = await db.subjects.insert_one(doc)
+    return clean({**doc, "_id": res.inserted_id})
+
+
+@api.get("/subjects/{subject_id}")
+async def get_subject(subject_id: str, user: dict = Depends(get_current_user)):
+    s = await db.subjects.find_one({"_id": oid(subject_id)})
+    if not s:
+        raise HTTPException(status_code=404, detail="Mapel tidak ditemukan")
+    return clean(s)
+
+
+@api.patch("/subjects/{subject_id}")
+async def update_subject(subject_id: str, inp: SubjectInput, user: dict = Depends(get_current_user)):
+    _check_weights(inp.weights)
+    await db.subjects.update_one(
+        {"_id": oid(subject_id)},
+        {"$set": {"name": inp.name, "weights": inp.weights.model_dump()}},
+    )
+    s = await db.subjects.find_one({"_id": oid(subject_id)})
+    return clean(s)
+
+
+@api.delete("/subjects/{subject_id}")
+async def delete_subject(subject_id: str, user: dict = Depends(get_current_user)):
+    await db.subjects.delete_one({"_id": oid(subject_id)})
+    await db.assignments.delete_many({"subject_id": subject_id})
+    await db.exams.delete_many({"subject_id": subject_id})
+    await db.grades.delete_many({"subject_id": subject_id})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Assignments (Tugas)
+# ---------------------------------------------------------------------------
+@api.get("/subjects/{subject_id}/assignments")
+async def list_assignments(subject_id: str, user: dict = Depends(get_current_user)):
+    items = await db.assignments.find({"subject_id": subject_id}).sort("created_at", 1).to_list(1000)
+    return [clean(a) for a in items]
+
+
+@api.post("/subjects/{subject_id}/assignments")
+async def add_assignment(subject_id: str, inp: AssignmentInput, user: dict = Depends(get_current_user)):
+    doc = {"subject_id": subject_id, "name": inp.name,
+           "created_at": datetime.now(timezone.utc).isoformat()}
+    res = await db.assignments.insert_one(doc)
+    return clean({**doc, "_id": res.inserted_id})
+
+
+@api.delete("/assignments/{assignment_id}")
+async def delete_assignment(assignment_id: str, user: dict = Depends(get_current_user)):
+    await db.assignments.delete_one({"_id": oid(assignment_id)})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Exams (UH / UAS) with romawi sections
+# ---------------------------------------------------------------------------
+@api.get("/subjects/{subject_id}/exams")
+async def list_exams(subject_id: str, user: dict = Depends(get_current_user)):
+    items = await db.exams.find({"subject_id": subject_id}).sort("created_at", 1).to_list(1000)
+    out = []
+    for e in items:
+        item = clean(e)
+        item["max_score"] = exam_max(e)
+        out.append(item)
+    return out
+
+
+@api.post("/subjects/{subject_id}/exams")
+async def add_exam(subject_id: str, inp: ExamInput, user: dict = Depends(get_current_user)):
+    doc = {
+        "subject_id": subject_id,
+        "name": inp.name,
+        "type": inp.type if inp.type in {"UH", "UAS"} else "UH",
+        "sections": [s.model_dump() for s in inp.sections],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    res = await db.exams.insert_one(doc)
+    item = clean({**doc, "_id": res.inserted_id})
+    item["max_score"] = exam_max(doc)
+    return item
+
+
+@api.patch("/exams/{exam_id}")
+async def update_exam(exam_id: str, inp: ExamInput, user: dict = Depends(get_current_user)):
+    upd = {"name": inp.name, "type": inp.type, "sections": [s.model_dump() for s in inp.sections]}
+    await db.exams.update_one({"_id": oid(exam_id)}, {"$set": upd})
+    e = await db.exams.find_one({"_id": oid(exam_id)})
+    item = clean(e)
+    item["max_score"] = exam_max(e)
+    return item
+
+
+@api.delete("/exams/{exam_id}")
+async def delete_exam(exam_id: str, user: dict = Depends(get_current_user)):
+    await db.exams.delete_one({"_id": oid(exam_id)})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Grades: get computed grid + save batch
+# ---------------------------------------------------------------------------
+@api.get("/subjects/{subject_id}/grades")
+async def get_grades(subject_id: str, user: dict = Depends(get_current_user)):
+    subject = await db.subjects.find_one({"_id": oid(subject_id)})
+    if not subject:
+        raise HTTPException(status_code=404, detail="Mapel tidak ditemukan")
+    class_id = subject["class_id"]
+    students = await db.students.find({"class_id": class_id}).sort("name", 1).to_list(2000)
+    assignments = await db.assignments.find({"subject_id": subject_id}).sort("created_at", 1).to_list(1000)
+    exams = await db.exams.find({"subject_id": subject_id}).sort("created_at", 1).to_list(1000)
+    grades = await db.grades.find({"subject_id": subject_id}).to_list(5000)
+    gmap = {g["student_id"]: g for g in grades}
+
+    rows = []
+    for st in students:
+        sid = str(st["_id"])
+        g = gmap.get(sid, {})
+        computed = compute_student(subject, assignments, exams, g)
+        rows.append({
+            "student_id": sid,
+            "name": st["name"],
+            "nis": st.get("nis", ""),
+            "tugas": g.get("tugas", {}),
+            "exams": g.get("exams", {}),
+            **computed,
+        })
+
+    return {
+        "subject": clean(subject),
+        "assignments": [clean(a) for a in assignments],
+        "exams": [{**clean(e), "max_score": exam_max(e)} for e in exams],
+        "rows": rows,
+    }
+
+
+@api.post("/grades/save")
+async def save_grades(inp: GradesBatchInput, user: dict = Depends(get_current_user)):
+    for g in inp.grades:
+        await db.grades.update_one(
+            {"subject_id": inp.subject_id, "student_id": g.student_id},
+            {"$set": {
+                "subject_id": inp.subject_id,
+                "student_id": g.student_id,
+                "tugas": g.tugas,
+                "exams": g.exams,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }},
+            upsert=True,
+        )
+    return {"ok": True, "saved": len(inp.grades)}
+
+
+# ---------------------------------------------------------------------------
+# Dashboard stats
+# ---------------------------------------------------------------------------
+@api.get("/stats")
+async def stats(user: dict = Depends(get_current_user)):
+    classes = await db.classes.count_documents({})
+    students = await db.students.count_documents({})
+    subjects = await db.subjects.count_documents({})
+    users = await db.users.count_documents({})
+    return {"classes": classes, "students": students, "subjects": subjects, "users": users}
+
+
+# ---------------------------------------------------------------------------
+# Bootstrap
+# ---------------------------------------------------------------------------
+@app.on_event("startup")
+async def startup():
+    await db.users.create_index("email", unique=True)
+    admin_email = os.environ["ADMIN_EMAIL"].lower()
+    admin_password = os.environ["ADMIN_PASSWORD"]
+    admin_name = os.environ.get("ADMIN_NAME", "Super Admin")
+    existing = await db.users.find_one({"email": admin_email})
+    if existing is None:
+        await db.users.insert_one({
+            "name": admin_name,
+            "email": admin_email,
+            "password_hash": hash_password(admin_password),
+            "role": "super_admin",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+        logger.info("Seeded super admin %s", admin_email)
+    else:
+        upd = {"role": "super_admin"}
+        if not verify_password(admin_password, existing["password_hash"]):
+            upd["password_hash"] = hash_password(admin_password)
+        await db.users.update_one({"email": admin_email}, {"$set": upd})
+
+
+@app.on_event("shutdown")
+async def shutdown():
+    client.close()
+
+
+app.include_router(api)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_credentials=True,
+    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
+    allow_methods=["*"],
+    allow_headers=["*"],
+)

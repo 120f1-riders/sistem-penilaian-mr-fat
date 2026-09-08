@@ -1,0 +1,43 @@
+{
+  "summary": "Comprehensive backend + frontend E2E testing of Sistem Penilaian Siswa (NilaiKu). Backend pytest: 14/14 passed covering auth (login/register/me), stats, classes CRUD, students batch, subjects, assignments, exams with romawi sections + max_score, grades save/get + calculation with clamping. Frontend Playwright covered the full happy path: super_admin login → 4 stats visible, class creation + batch add 3 students, subject with weight validation (invalid 120% rejected — dialog stays open), rubric config (weights save, assignment add, UH exam with 2 sections 10x5 + 5x10, UAS exam with 20x2 + 6x10, each max_score=100 verified), grade grid live calc — Tugas=80, UH-scaled=90, UAS-scaled=85, weights 30/30/40 → final=85 A verified in DOM, save+reload persistence verified, Rekap Nilai select + rows rendering, Users management page (super_admin only), logout, guru self-registration + auto-login + restricted UI (no stat-users, no nav-pengguna). All critical flows PASS.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/subjects", "issue": "Backend does not enforce weights sum==100. Frontend enforces it. Consider server-side validation for API-only clients."},
+      {"endpoint": "POST /api/auth/register", "issue": "No minimum password length validation (accepts any length)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "SubjectConfig / global", "issue": "CRA dev overlay shows 'Uncaught runtime errors: ResizeObserver loop completed with undelivered notifications.' when opening SubjectConfig page. This is a benign browser warning (Radix Select + ResizeObserver) but the CRA dev overlay treats it as an error and blocks user clicks (had to remove overlay via JS in tests to proceed to /nilai). Users in preview mode may see this. Add `window.addEventListener('error', e => { if (e.message?.includes('ResizeObserver loop')) e.stopImmediatePropagation(); })` in index.js to suppress.", "selector": "n/a", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Suppress ResizeObserver loop warning in index.js so CRA dev overlay doesn't block users in preview mode.",
+    "Optional: enforce weights sum==100 server-side in POST/PATCH /api/subjects.",
+    "Optional: enforce min password length in /api/auth/register."
+  ],
+  "critical_code_review_comments": [
+    "server.py uses deprecated @app.on_event('startup'/'shutdown'); migrate to FastAPI lifespan handlers.",
+    "Grades save endpoint has no permission scoping — any authenticated user (guru/wali_kelas) can save grades for any subject in any class. Consider ownership checks (subject created_by or class wali_kelas_id).",
+    "Users PATCH /users/{id} allows super_admin to demote themselves to guru (only DELETE self is blocked). Consider also blocking self-role-change to prevent lockout.",
+    "compute_student uses str(a['_id']) key; grades save posts assignment_id as string. This works but relies on ObjectId string form consistency — fine, but worth a code comment.",
+    "CORS is `allow_credentials=True` with `allow_origins='*'` fallback in env — browsers reject wildcard+credentials. Set explicit origins in production."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py",
+    "/app/backend/tests/__init__.py"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100% (with dev-overlay workaround)"},
+  "test_credentials": "asyrofi.fathan@gmail.com / admin123 (super_admin, seeded)",
+  "seed_data_creation": "All test data (TEST_/E2E_ prefixed classes, students, subjects, users) created during tests were cleaned up post-run.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend pytest at /app/backend/tests/backend_test.py — 14 tests, all green. Run with `pytest /app/backend/tests/ -v` (uses xdist -n 2 loadscope from pytest.ini). Grade calc formula validated: (Tugas_avg*Wt + UH_avg*Wuh + UAS_avg*Wuas)/100. Frontend uses REACT_APP_BACKEND_URL, JWT in localStorage. The ResizeObserver dev overlay only appears in dev mode — if Playwright tests need to proceed past it, inject overlay-removal JS."
+}
