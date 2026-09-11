@@ -1,6 +1,7 @@
 from dotenv import load_dotenv
 from pathlib import Path
 import os
+import asyncio
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
@@ -619,8 +620,14 @@ async def stats(user: dict = Depends(get_current_user)):
 # ---------------------------------------------------------------------------
 # Bootstrap
 # ---------------------------------------------------------------------------
-@app.on_event("startup")
-async def startup():
+_bootstrap_done = False
+
+
+async def ensure_bootstrap():
+    """Idempotent DB bootstrap (index + super admin). Safe to call many times."""
+    global _bootstrap_done
+    if _bootstrap_done:
+        return
     await db.users.create_index("email", unique=True)
     admin_email = os.environ["ADMIN_EMAIL"].lower()
     admin_password = os.environ["ADMIN_PASSWORD"]
@@ -640,6 +647,33 @@ async def startup():
         if not verify_password(admin_password, existing["password_hash"]):
             upd["password_hash"] = hash_password(admin_password)
         await db.users.update_one({"email": admin_email}, {"$set": upd})
+    _bootstrap_done = True
+
+
+@app.on_event("startup")
+async def startup():
+    await ensure_bootstrap()
+
+
+@app.middleware("http")
+async def _serverless_guard(request: Request, call_next):
+    """Keep the Motor client bound to the currently running event loop and make
+    sure bootstrap has run. This makes the app reliable on serverless platforms
+    (e.g. Vercel) where the process is reused across event loops and lifespan
+    startup events may not fire. No-op on normal long-running servers."""
+    global client, db, _bootstrap_done
+    loop = asyncio.get_event_loop()
+    if getattr(app.state, "_bound_loop", None) is not loop:
+        client = AsyncIOMotorClient(mongo_url)
+        db = client[os.environ["DB_NAME"]]
+        app.state._bound_loop = loop
+        _bootstrap_done = False
+    if not _bootstrap_done:
+        try:
+            await ensure_bootstrap()
+        except Exception as exc:  # pragma: no cover
+            logger.warning("bootstrap skipped: %s", exc)
+    return await call_next(request)
 
 
 @app.on_event("shutdown")

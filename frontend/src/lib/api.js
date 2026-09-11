@@ -1,6 +1,8 @@
 import axios from "axios";
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+// When REACT_APP_BACKEND_URL is empty (e.g. full-stack deploy on Vercel where
+// the API lives on the same domain), calls go to a relative "/api" path.
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || "";
 export const API = `${BACKEND_URL}/api`;
 
 const api = axios.create({ baseURL: API });

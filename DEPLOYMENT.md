@@ -1,7 +1,62 @@
-# Panduan Deploy NilaiKu (Frontend Vercel + Backend Railway/Render + MongoDB Atlas)
+# Panduan Deploy NilaiKu
 
 Aplikasi ini punya 3 bagian: **React (frontend)**, **FastAPI (backend)**, **MongoDB (database)**.
-Vercel hanya untuk frontend. Backend & database di-host terpisah.
+
+Ada 2 cara deploy:
+- **CARA A (REKOMENDASI): Semua di Vercel** — frontend + backend jadi satu project Vercel (backend jalan sebagai Serverless Function). Hanya butuh MongoDB Atlas eksternal. Lihat bagian **"CARA A"** di bawah.
+- **CARA B: Terpisah** — frontend di Vercel, backend di Railway/Render. Lihat bagian **"CARA B"** di bawah.
+
+Database (MongoDB Atlas) dibutuhkan di kedua cara.
+
+---
+
+## CARA A — Deploy Semua di Vercel (Frontend + Backend)
+
+File yang sudah disiapkan untuk cara ini:
+- `vercel.json` (root) → build frontend + arahkan `/api/*` ke serverless function
+- `api/index.py` → entry point serverless yang menjalankan FastAPI
+- `requirements.txt` (root) → dependency Python ramping untuk serverless
+
+### Langkah 1 — Database (MongoDB Atlas)
+1. Buat cluster gratis M0 di https://www.mongodb.com/atlas
+2. Database Access → buat user + password
+3. Network Access → Add IP → `0.0.0.0/0`
+4. Connect → Drivers → salin connection string (ini nilai `MONGO_URL`)
+
+### Langkah 2 — Push kode ke GitHub
+Klik **Save → Save to Github** di chat bar Emergent.
+
+### Langkah 3 — Import ke Vercel
+1. Buka https://vercel.com → **Add New → Project** → import repo Anda
+2. **Root Directory = `/`** (root repo, JANGAN `frontend`)
+3. Framework Preset: **Other** (biarkan, karena `vercel.json` sudah mengatur build)
+
+### Langkah 4 — Environment Variables (di Vercel → Settings → Environment Variables)
+| Variable | Nilai |
+|---|---|
+| `MONGO_URL` | connection string Atlas Anda |
+| `DB_NAME` | `nilaiku` |
+| `JWT_SECRET` | string acak panjang & rahasia |
+| `ADMIN_EMAIL` | email super admin |
+| `ADMIN_PASSWORD` | password super admin |
+| `ADMIN_NAME` | `Super Admin` |
+| `CORS_ORIGINS` | `*` (boleh, karena backend satu domain dengan frontend) |
+
+> Catatan: `REACT_APP_BACKEND_URL` TIDAK perlu diisi. Frontend otomatis memanggil `/api` di domain yang sama.
+
+### Langkah 5 — Deploy & Verifikasi
+1. Klik **Deploy** → tunggu selesai → dapat URL, mis. `https://nilaiku.vercel.app`
+2. Buka URL → login dengan `ADMIN_EMAIL` / `ADMIN_PASSWORD`
+3. Cek API langsung: `https://nilaiku.vercel.app/api/auth/login` (POST) harus merespons.
+
+### Catatan penting CARA A (Serverless)
+- **Cold start**: request pertama setelah idle bisa lambat beberapa detik. Normal.
+- **Plan gratis Vercel (Hobby)** mendukung Python Serverless Functions — cukup untuk aplikasi ini.
+- Karena serverless, koneksi MongoDB dibuat per event-loop (sudah ditangani di kode). Gunakan Atlas M0 (gratis) — cukup untuk trafik kecil.
+
+---
+
+## CARA B — Frontend Vercel + Backend Railway/Render (terpisah)
 
 File konfigurasi yang sudah disiapkan:
 - `backend/Procfile`, `backend/runtime.txt`, `backend/railway.toml` → untuk Railway
