@@ -148,8 +148,9 @@ def flow(admin_client):
     assert uas["max_score"] == 100
 
     # Save grades for first student:
-    # Tugas: 80. UH scaled -> want 90 => achieved=90 (I:45+II:45)
-    # UAS scaled -> 85 => achieved=85 (I:25+II:60)
+    # Tugas: 80. Input ujian = jumlah jawaban benar per Romawi.
+    # UH -> 90 poin: I: 8 benar x5 = 40, II: 5 benar x10 = 50 (maks 100)
+    # UAS -> 80 poin: I: 20 benar x2 = 40, II: 4 benar x10 = 40 (maks 100)
     payload = {
         "subject_id": subject_id,
         "grades": [
@@ -157,8 +158,8 @@ def flow(admin_client):
                 "student_id": students[0]["id"],
                 "tugas": {a1["id"]: 80},
                 "exams": {
-                    uh["id"]: {"I": 45, "II": 45},
-                    uas["id"]: {"I": 25, "II": 60},
+                    uh["id"]: {"I": 8, "II": 5},
+                    uas["id"]: {"I": 20, "II": 4},
                 },
             }
         ]
@@ -179,22 +180,22 @@ class TestGrades:
         assert r.status_code == 200
         data = r.json()
         assert len(data["rows"]) == 3
-        # Row for first student should compute final=85.0 A
+        # Row for first student: tugas 80x30 + uh 90x30 + uas 80x40 = 83.0 B
         row = next(r for r in data["rows"] if r["student_id"] == flow["students"][0]["id"])
         assert row["tugas_avg"] == 80.0
         assert row["uh_avg"] == 90.0
-        assert row["uas_avg"] == 85.0
-        assert row["final"] == 85.0
-        assert row["letter"] == "A"
+        assert row["uas_avg"] == 80.0
+        assert row["final"] == 83.0
+        assert row["letter"] == "B"
 
     def test_persistence_after_reload(self, admin_client, flow):
         r = admin_client.get(f"{API}/subjects/{flow['subject_id']}/grades")
         row = next(r for r in r.json()["rows"] if r["student_id"] == flow["students"][0]["id"])
         assert row["tugas"][flow["assignment_id"]] == 80
-        assert row["exams"][flow["uh_id"]]["I"] == 45
+        assert row["exams"][flow["uh_id"]]["I"] == 8
 
     def test_exam_scaled_clamped(self, admin_client, flow):
-        # Save extreme score (over max) for second student to verify clamping
+        # Jawaban benar melebihi jumlah soal harus di-clamp ke jumlah soal per bagian
         payload = {
             "subject_id": flow["subject_id"],
             "grades": [

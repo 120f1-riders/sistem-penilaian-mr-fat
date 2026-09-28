@@ -49,9 +49,15 @@ export default function Grades() {
       const tugas_avg = assignments.length ? tVals.reduce((a, b) => a + b, 0) / assignments.length : 0;
 
       const scaled = (e) => {
+        // Mode input: jumlah jawaban benar per Romawi.
+        // Poin = benar x bobot_per_soal, lalu diskalakan ke 0-100.
         const max = e.sections.reduce((s, sec) => s + sec.jumlah_soal * sec.bobot_per_soal, 0);
         if (max <= 0) return 0;
-        const got = e.sections.reduce((s, sec) => s + (Number((row.exams[e.id] || {})[sec.id]) || 0), 0);
+        const got = e.sections.reduce(
+          (s, sec) =>
+            s + Math.min(Math.max(Number((row.exams[e.id] || {})[sec.id]) || 0, 0), sec.jumlah_soal) * sec.bobot_per_soal,
+          0
+        );
         return (Math.min(got, max) / max) * 100;
       };
       const uh = exams.filter((e) => e.type === "UH");
@@ -164,6 +170,7 @@ export default function Grades() {
         </div>
       ) : (
         <>
+          <p className="text-xs text-slate-500 mt-2">Mode input ujian: jumlah jawaban benar per Romawi (maks = jumlah soal). Poin dihitung otomatis: benar × bobot per soal.</p>
           <div className="mt-6 grid grid-cols-5 gap-3">
             {["M", "A", "B", "L", "Z"].map((l) => (
               <div key={l} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
@@ -188,7 +195,7 @@ export default function Grades() {
                       <th key={s.id} className={`px-2 py-3 text-center font-medium ${e.type === "UAS" ? "text-violet-700" : "text-blue-700"}`}>
                         <div className="text-[10px] uppercase text-slate-400">{e.type} · {e.name}</div>
                         {s.name}
-                        <div className="text-[10px] text-slate-400">maks {s.jumlah_soal * s.bobot_per_soal}</div>
+                        <div className="text-[10px] text-slate-400">jwb benar / {s.jumlah_soal}</div>
                       </th>
                     ))
                   )}
@@ -224,8 +231,11 @@ export default function Grades() {
                           <td key={s.id} className="px-2 py-2 text-center">
                             <input
                               type="number"
+                              min={0}
+                              max={s.jumlah_soal}
                               data-testid={`input-exam-${r.student_id}-${e.id}-${s.id}`}
                               className={cellInput}
+                              placeholder={`0-${s.jumlah_soal}`}
                               value={(r.exams[e.id] || {})[s.id] ?? ""}
                               onChange={(ev) => setExam(r.student_id, e.id, s.id, ev.target.value)}
                             />

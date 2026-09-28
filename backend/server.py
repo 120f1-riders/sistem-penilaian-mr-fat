@@ -207,10 +207,18 @@ def exam_max(exam: dict) -> float:
 
 
 def exam_scaled_score(exam: dict, scores: Dict[str, float]) -> float:
+    """Scores per section are JUMLAH JAWABAN BENAR (correct answers).
+    Poin = jawaban benar x bobot per soal, lalu diskalakan ke 0-100.
+    Contoh: I=10 benar x 3 = 30 poin, II=4 x 5 = 20 poin, III=5 x 10 = 50 poin => 100.
+    """
     total_max = exam_max(exam)
     if total_max <= 0:
         return 0.0
-    achieved = sum(float(scores.get(s["id"], 0) or 0) for s in exam.get("sections", []))
+    achieved = 0.0
+    for s in exam.get("sections", []):
+        correct = min(float(scores.get(s["id"], 0) or 0), s.get("jumlah_soal", 0) or 0)
+        correct = max(correct, 0)
+        achieved += correct * (s.get("bobot_per_soal", 0) or 0)
     return round(min(achieved, total_max) / total_max * 100, 2)
 
 
