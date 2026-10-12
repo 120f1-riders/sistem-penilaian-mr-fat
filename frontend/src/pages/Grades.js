@@ -43,7 +43,7 @@ export default function Grades() {
 
   const compute = useCallback(
     (row) => {
-      if (!data) return { tugas_avg: 0, uh_avg: 0, uas_avg: 0, final: 0, letter: "Z" };
+      if (!data) return { tugas_avg: 0, uh_avg: 0, uas_avg: 0, examScores: {}, final: 0, letter: "Z" };
       const { assignments, exams, subject } = data;
       const tVals = assignments.map((a) => Number(row.tugas[a.id]) || 0);
       const tugas_avg = assignments.length ? tVals.reduce((a, b) => a + b, 0) / assignments.length : 0;
@@ -65,6 +65,8 @@ export default function Grades() {
       const avg = (arr) => (arr.length ? arr.map(scaled).reduce((a, b) => a + b, 0) / arr.length : 0);
       const uh_avg = avg(uh);
       const uas_avg = avg(uas);
+      // Skor per ujian (UH 1, UH 2, ...) tampil terpisah, lalu digabung via uh_avg.
+      const examScores = Object.fromEntries(exams.map((e) => [e.id, Math.round(scaled(e) * 100) / 100]));
       const w = subject.weights;
       const final =
         (tugas_avg * w.tugas + uh_avg * w.uh + uas_avg * w.uas) / 100;
@@ -72,6 +74,7 @@ export default function Grades() {
         tugas_avg: Math.round(tugas_avg * 100) / 100,
         uh_avg: Math.round(uh_avg * 100) / 100,
         uas_avg: Math.round(uas_avg * 100) / 100,
+        examScores,
         final: Math.round(final * 100) / 100,
         letter: letterOf(final),
       };
@@ -200,7 +203,15 @@ export default function Grades() {
                     ))
                   )}
                   <th className="px-3 py-3 text-center font-semibold text-slate-500">Tugas</th>
-                  <th className="px-3 py-3 text-center font-semibold text-slate-500">UH</th>
+                  {exams.filter((e) => e.type === "UH").map((e) => (
+                    <th key={e.id} className="px-2 py-3 text-center font-medium text-blue-700" title={`${e.name} (terpisah)`}>
+                      <div className="text-[10px] uppercase text-slate-400">UH</div>
+                      {e.name}
+                    </th>
+                  ))}
+                  <th className="px-3 py-3 text-center font-semibold text-slate-500" title="Rata-rata semua UH — digabung ke nilai akhir">
+                    UH (gabungan)
+                  </th>
                   <th className="px-3 py-3 text-center font-semibold text-slate-500">UAS</th>
                   <th className="px-3 py-3 text-center font-semibold text-slate-700">Akhir</th>
                   <th className="px-3 py-3 text-center font-semibold text-slate-700">Predikat</th>
@@ -245,7 +256,18 @@ export default function Grades() {
                       <td className="px-3 py-2 text-center text-slate-500">
                         <div className="flex flex-col items-center">{c.tugas_avg}<MiniLetter score={c.tugas_avg} /></div>
                       </td>
-                      <td className="px-3 py-2 text-center text-slate-500">
+                      {exams.filter((e) => e.type === "UH").map((e) => {
+                        const score = c.examScores?.[e.id] ?? 0;
+                        return (
+                          <td key={e.id} className="px-2 py-2 text-center text-slate-500" data-testid={`uh-score-${r.student_id}-${e.id}`}>
+                            <div className="flex flex-col items-center">
+                              {score}
+                              <MiniLetter score={score} />
+                            </div>
+                          </td>
+                        );
+                      })}
+                      <td className="px-3 py-2 text-center text-slate-500" data-testid={`uh-avg-${r.student_id}`}>
                         <div className="flex flex-col items-center">{c.uh_avg}<MiniLetter score={c.uh_avg} /></div>
                       </td>
                       <td className="px-3 py-2 text-center text-slate-500">

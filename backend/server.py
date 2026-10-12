@@ -245,6 +245,13 @@ def compute_student(subject: dict, assignments: List[dict], exams: List[dict], g
     uh_avg = comp(uh_exams)
     uas_avg = comp(uas_exams)
 
+    # Skor skala 0-100 tiap ujian, tampil terpisah (UH 1, UH 2, ... di rekap),
+    # lalu digabung lewat uh_avg untuk nilai akhir.
+    scaled_by_exam = {
+        str(e["_id"]): exam_scaled_score(e, exam_scores.get(str(e["_id"]), {}))
+        for e in exams
+    }
+
     w = subject.get("weights", {})
     wt = float(w.get("tugas", 0)) / 100
     wuh = float(w.get("uh", 0)) / 100
@@ -256,6 +263,7 @@ def compute_student(subject: dict, assignments: List[dict], exams: List[dict], g
         "tugas_avg": tugas_avg,
         "uh_avg": uh_avg,
         "uas_avg": uas_avg,
+        "exam_scores": scaled_by_exam,
         "final": final,
         "letter": lg["letter"],
         "label": lg["label"],

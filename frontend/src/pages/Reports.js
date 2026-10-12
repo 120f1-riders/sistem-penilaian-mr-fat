@@ -27,6 +27,8 @@ export default function Reports() {
   }, [selected]);
 
   const rows = data?.rows || [];
+  // UH 1, UH 2, ... ditampilkan terpisah; kolom "UH (gabungan)" tetap jadi nilai yang masuk ke nilai akhir.
+  const uhExams = (data?.exams || []).filter((e) => e.type === "UH");
   const dist = { M: 0, A: 0, B: 0, L: 0, Z: 0 };
   rows.forEach((r) => (dist[r.letter] += 1));
   const chartData = ["M", "A", "B", "L", "Z"].map((l) => ({ letter: l, jumlah: dist[l] }));
@@ -94,7 +96,13 @@ export default function Reports() {
                     <TableHead key={a.id} className="text-center text-emerald-700">{a.name}</TableHead>
                   ))}
                   <TableHead className="text-center">Tugas</TableHead>
-                  <TableHead className="text-center">UH</TableHead>
+                  {uhExams.map((e) => (
+                    <TableHead key={e.id} className="text-center text-blue-700" title={`${e.name} (terpisah)`}>
+                      <span className="block text-[10px] font-medium uppercase text-slate-400">UH</span>
+                      {e.name}
+                    </TableHead>
+                  ))}
+                  <TableHead className="text-center" title="Rata-rata semua UH — digabung ke nilai akhir">UH (gabungan)</TableHead>
                   <TableHead className="text-center">UAS</TableHead>
                   <TableHead className="text-center">Nilai Akhir</TableHead>
                   <TableHead className="text-center">Predikat</TableHead>
@@ -116,6 +124,17 @@ export default function Reports() {
                     <TableCell className="text-center text-slate-500">
                       <div className="flex flex-col items-center">{r.tugas_avg}<MiniLetter score={r.tugas_avg} /></div>
                     </TableCell>
+                    {uhExams.map((e) => {
+                      const score = r.exam_scores?.[e.id] ?? 0;
+                      return (
+                        <TableCell key={e.id} className="text-center text-slate-500" data-testid={`report-uh-${r.student_id}-${e.id}`}>
+                          <div className="flex flex-col items-center">
+                            <span className="text-slate-600">{score}</span>
+                            <MiniLetter score={score} />
+                          </div>
+                        </TableCell>
+                      );
+                    })}
                     <TableCell className="text-center text-slate-500">
                       <div className="flex flex-col items-center">{r.uh_avg}<MiniLetter score={r.uh_avg} /></div>
                     </TableCell>
