@@ -4,6 +4,8 @@ import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import Login from "@/pages/Login";
 import Register from "@/pages/Register";
+import ForgotPassword from "@/pages/ForgotPassword";
+import ResetPassword from "@/pages/ResetPassword";
 import Layout from "@/components/Layout";
 import Dashboard from "@/pages/Dashboard";
 import Classes from "@/pages/Classes";
@@ -41,6 +43,8 @@ function App() {
           <Routes>
             <Route path="/login" element={<Public><Login /></Public>} />
             <Route path="/register" element={<Public><Register /></Public>} />
+            <Route path="/lupa-sandi" element={<Public><ForgotPassword /></Public>} />
+            <Route path="/reset-password" element={<Public><ResetPassword /></Public>} />
             <Route
               path="/"
               element={

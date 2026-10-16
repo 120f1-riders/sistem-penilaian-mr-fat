@@ -44,6 +44,8 @@ Klik **Save → Save to Github** di chat bar Emergent.
 
 > Catatan: `REACT_APP_BACKEND_URL` TIDAK perlu diisi. Frontend otomatis memanggil `/api` di domain yang sama.
 
+> Opsional — fitur **Lupa Sandi** mengirim email reset lewat Resend: isi `RESEND_API_KEY` (buat di https://resend.com/api-keys). Variabel lain yang bisa diisi: `RESEND_FROM` (default `NilaiKu <onboarding@resend.dev>`; untuk mengirim ke alamat sekolah lain, verifikasi domain/sender di Resend) dan `FRONTEND_URL` (default: Origin browser). Tanpa `RESEND_API_KEY`, fitur lupa sandi menampilkan pesan "Fitur email belum dikonfigurasi".
+
 ### Langkah 5 — Deploy & Verifikasi
 1. Klik **Deploy** → tunggu selesai → dapat URL, mis. `https://nilaiku.vercel.app`
 2. Buka URL → login dengan `ADMIN_EMAIL` / `ADMIN_PASSWORD`
@@ -82,7 +84,8 @@ File konfigurasi yang sudah disiapkan:
 1. New Project → Deploy from GitHub repo → pilih repo Anda.
 2. Settings → **Root Directory = `backend`**.
 3. Variables → tambahkan (lihat `backend/.env.example`):
-   `MONGO_URL`, `DB_NAME`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME`, `CORS_ORIGINS`.
+   `MONGO_URL`, `DB_NAME`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME`, `CORS_ORIGINS`,
+   dan opsional `RESEND_API_KEY` (+ `RESEND_FROM`, `FRONTEND_URL`) untuk fitur lupa sandi via email.
 4. Railway otomatis pakai `railway.toml` (start: `uvicorn server:app --host 0.0.0.0 --port $PORT`).
 5. Settings → Networking → Generate Domain. Catat URL-nya, mis. `https://nilaiku-api.up.railway.app`.
 

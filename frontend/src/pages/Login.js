@@ -7,8 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Leaf, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-
-const BG = "https://images.unsplash.com/photo-1711025372958-db48a4fe0ba1?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2NDN8MHwxfHNlYXJjaHwxfHxhYnN0cmFjdCUyMGdyZWVuJTIwdG9wb2dyYXBoaWMlMjBsYW5kc2NhcGV8ZW58MHx8fHwxNzg4ODM4MzY1fDA&ixlib=rb-4.1.0&q=85";
+import { AUTH_BG as BG } from "@/lib/media";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -62,7 +61,16 @@ export default function Login() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="password">Password</Label>
+                <Link
+                  to="/lupa-sandi"
+                  data-testid="forgot-password-link"
+                  className="text-xs font-medium text-emerald-600 hover:underline"
+                >
+                  Lupa sandi?
+                </Link>
+              </div>
               <Input
                 id="password"
                 type="password"

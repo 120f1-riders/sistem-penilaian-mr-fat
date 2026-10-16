@@ -14,8 +14,7 @@ import {
 } from "@/components/ui/select";
 import { Leaf, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-
-const BG = "https://images.unsplash.com/photo-1711025372958-db48a4fe0ba1?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2NDN8MHwxfHNlYXJjaHwxfHxhYnN0cmFjdCUyMGdyZWVuJTIwdG9wb2dyYXBoaWMlMjBsYW5kc2NhcGV8ZW58MHx8fHwxNzg4ODM4MzY1fDA&ixlib=rb-4.1.0&q=85";
+import { AUTH_BG as BG } from "@/lib/media";
 
 export default function Register() {
   const [form, setForm] = useState({ name: "", email: "", password: "", role: "guru" });

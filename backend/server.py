@@ -14,8 +14,11 @@ from typing import List, Optional, Dict, Annotated, Any
 from datetime import datetime, timezone, timedelta
 from bson import ObjectId
 import logging
+import hashlib
+import secrets
 import bcrypt
 import jwt
+import requests
 
 # ---------------------------------------------------------------------------
 # DB
@@ -84,6 +87,57 @@ def create_access_token(user_id: str, email: str, role: str) -> str:
     return jwt.encode(payload, get_jwt_secret(), algorithm=JWT_ALGORITHM)
 
 
+# ---------------------------------------------------------------------------
+# Password reset (lupa sandi)
+# ---------------------------------------------------------------------------
+RESET_TTL_MINUTES = 30
+RESET_COOLDOWN_SECONDS = 60
+
+
+def hash_reset_token(token: str) -> str:
+    # Disimpan hash-nya saja, jadi token mentah tidak pernah tersimpan di DB.
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def app_base_url(request: Request) -> str:
+    """Alamat frontend untuk tautan reset: env FRONTEND_URL, atau Origin/Referer browser."""
+    env_url = (os.environ.get("FRONTEND_URL") or "").strip()
+    if env_url:
+        return env_url.rstrip("/")
+    origin = request.headers.get("origin") or request.headers.get("referer") or ""
+    if "://" in origin:
+        return origin.split("/")[0] + "//" + origin.split("/")[2]
+    return ""
+
+
+def send_reset_email(to_email: str, name: str, reset_url: str) -> None:
+    """Kirim email atur ulang sandi lewat Resend (REST, tanpa SDK)."""
+    api_key = os.environ.get("RESEND_API_KEY")
+    if not api_key:
+        raise RuntimeError("RESEND_API_KEY belum di-set")
+    from_addr = os.environ.get("RESEND_FROM", "NilaiKu <onboarding@resend.dev>")
+    text = (
+        f"Halo {name or 'Guru'},\n\n"
+        "Anda meminta pengaturan ulang sandi akun NilaiKu.\n"
+        f"Buka tautan berikut untuk membuat sandi baru (berlaku {RESET_TTL_MINUTES} menit):\n\n"
+        f"{reset_url}\n\n"
+        "Jika Anda tidak meminta ini, abaikan email ini — sandi Anda tidak berubah.\n"
+    )
+    resp = requests.post(
+        "https://api.resend.com/emails",
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        json={
+            "from": from_addr,
+            "to": [to_email],
+            "subject": "Atur ulang sandi NilaiKu",
+            "text": text,
+        },
+        timeout=20,
+    )
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Resend HTTP {resp.status_code}: {resp.text[:200]}")
+
+
 async def get_current_user(request: Request) -> dict:
     token = request.cookies.get("access_token")
     if not token:
@@ -125,6 +179,15 @@ class RegisterInput(BaseModel):
 
 class LoginInput(BaseModel):
     email: EmailStr
+    password: str
+
+
+class ForgotPasswordInput(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordInput(BaseModel):
+    token: str
     password: str
 
 
@@ -307,6 +370,90 @@ async def me(user: dict = Depends(get_current_user)):
     return user
 
 
+@api.post("/auth/forgot-password")
+async def forgot_password(inp: ForgotPasswordInput, request: Request):
+    if not os.environ.get("RESEND_API_KEY"):
+        raise HTTPException(
+            status_code=503,
+            detail="Fitur email belum dikonfigurasi. Hubungi admin sekolah.",
+        )
+    generic = (
+        "Jika email terdaftar, tautan atur ulang sandi akan dikirim "
+        "dalam beberapa menit. Periksa juga folder spam."
+    )
+    email = inp.email.lower()
+    user = await db.users.find_one({"email": email})
+    if user:
+        uid = str(user["_id"])
+        recent = (
+            await db.password_resets.find({"user_id": uid})
+            .sort("created_at", -1)
+            .limit(1)
+            .to_list(1)
+        )
+        if recent:
+            age = datetime.now(timezone.utc) - datetime.fromisoformat(recent[0]["created_at"])
+            if age.total_seconds() < RESET_COOLDOWN_SECONDS:
+                # Mencegah spam email reset; tautan sebelumnya tetap berlaku.
+                return {"ok": True, "message": generic}
+        base = app_base_url(request)
+        if not base:
+            raise HTTPException(
+                status_code=503,
+                detail="Gagal menentukan alamat aplikasi untuk tautan reset. Hubungi admin sekolah.",
+            )
+        token = secrets.token_urlsafe(32)
+        await db.password_resets.delete_many({"user_id": uid})
+        await db.password_resets.insert_one(
+            {
+                "user_id": uid,
+                "token_hash": hash_reset_token(token),
+                "expires_at": (
+                    datetime.now(timezone.utc) + timedelta(minutes=RESET_TTL_MINUTES)
+                ).isoformat(),
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+        reset_url = f"{base}/reset-password?token={token}"
+        try:
+            await asyncio.to_thread(send_reset_email, email, user.get("name") or "", reset_url)
+        except Exception:
+            logger.exception("Gagal mengirim email reset ke %s", email)
+            await db.password_resets.delete_many({"user_id": uid})
+            raise HTTPException(
+                status_code=503,
+                detail="Gagal mengirim email reset. Coba lagi beberapa saat lagi.",
+            )
+    # Respons sama untuk email terdaftar maupun tidak (anti-enumerasi).
+    return {"ok": True, "message": generic}
+
+
+@api.post("/auth/reset-password")
+async def reset_password(inp: ResetPasswordInput):
+    if len(inp.password) < 6:
+        raise HTTPException(status_code=400, detail="Password minimal 6 karakter")
+    token_hash = hash_reset_token(inp.token.strip())
+    doc = await db.password_resets.find_one({"token_hash": token_hash})
+    if not doc:
+        raise HTTPException(
+            status_code=400,
+            detail="Tautan tidak valid atau sudah kedaluwarsa. Minta tautan baru.",
+        )
+    if datetime.fromisoformat(doc["expires_at"]) < datetime.now(timezone.utc):
+        await db.password_resets.delete_many({"_id": doc["_id"]})
+        raise HTTPException(
+            status_code=400,
+            detail="Tautan tidak valid atau sudah kedaluwarsa. Minta tautan baru.",
+        )
+    await db.users.update_one(
+        {"_id": oid(doc["user_id"])},
+        {"$set": {"password_hash": hash_password(inp.password)}},
+    )
+    # Satu tautan hanya bisa dipakai sekali.
+    await db.password_resets.delete_many({"user_id": doc["user_id"]})
+    return {"ok": True}
+
+
 # ---------------------------------------------------------------------------
 # Users (super admin)
 # ---------------------------------------------------------------------------
@@ -433,6 +580,16 @@ async def delete_student(student_id: str, user: dict = Depends(get_current_user)
     await db.students.delete_one({"_id": oid(student_id)})
     await db.grades.delete_many({"student_id": student_id})
     return {"ok": True}
+
+
+@api.delete("/classes/{class_id}/students")
+async def delete_all_students(class_id: str, user: dict = Depends(get_current_user)):
+    docs = await db.students.find({"class_id": class_id}, {"_id": 1}).to_list(5000)
+    ids = [str(d["_id"]) for d in docs]
+    if ids:
+        await db.students.delete_many({"class_id": class_id})
+        await db.grades.delete_many({"student_id": {"$in": ids}})
+    return {"ok": True, "deleted": len(ids)}
 
 
 # ---------------------------------------------------------------------------

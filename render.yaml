@@ -23,3 +23,10 @@ services:
         value: Super Admin
       - key: CORS_ORIGINS
         sync: false
+      # Opsional: fitur lupa sandi (email reset via Resend)
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM
+        sync: false
+      - key: FRONTEND_URL
+        sync: false

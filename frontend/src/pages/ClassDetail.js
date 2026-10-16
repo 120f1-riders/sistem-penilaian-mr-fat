@@ -34,6 +34,7 @@ export default function ClassDetail() {
 
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchText, setBatchText] = useState("");
+  const [delAllOpen, setDelAllOpen] = useState(false);
   const [subjOpen, setSubjOpen] = useState(false);
   const [subjForm, setSubjForm] = useState({ name: "", tugas: 30, uh: 30, uas: 40 });
 
@@ -64,6 +65,17 @@ export default function ClassDetail() {
     await api.delete(`/students/${id}`);
     toast.success("Siswa dihapus");
     loadAll();
+  };
+
+  const delAllStudents = async () => {
+    try {
+      const { data } = await api.delete(`/classes/${classId}/students`);
+      toast.success(`${data.deleted ?? students.length} siswa dihapus`);
+      setDelAllOpen(false);
+      loadAll();
+    } catch (err) {
+      toast.error(apiError(err.response?.data?.detail) || err.message);
+    }
   };
 
   const subjWeightTotal = Number(subjForm.tugas) + Number(subjForm.uh) + Number(subjForm.uas);
@@ -126,7 +138,17 @@ export default function ClassDetail() {
         </TabsList>
 
         <TabsContent value="siswa" className="mt-6">
-          <div className="mb-4 flex justify-end">
+          <div className="mb-4 flex items-center justify-end gap-2">
+            {students.length > 0 && (
+              <Button
+                data-testid="delete-all-students-button"
+                variant="outline"
+                onClick={() => setDelAllOpen(true)}
+                className="rounded-full border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+              >
+                <Trash2 className="h-4 w-4" /> Hapus Semua Siswa
+              </Button>
+            )}
             <Button
               data-testid="add-students-batch-button"
               onClick={() => setBatchOpen(true)}
@@ -228,6 +250,32 @@ export default function ClassDetail() {
           )}
         </TabsContent>
       </Tabs>
+
+      {/* Delete all students dialog */}
+      <Dialog open={delAllOpen} onOpenChange={setDelAllOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Hapus semua siswa?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-slate-600" data-testid="delete-all-students-warning">
+            Seluruh <span className="font-semibold text-slate-900">{students.length} siswa</span> di kelas{" "}
+            <span className="font-semibold text-slate-900">{cls?.name}</span> beserta semua nilai mereka akan
+            dihapus permanen. Tindakan ini tidak bisa dibatalkan.
+          </p>
+          <DialogFooter>
+            <Button variant="outline" data-testid="cancel-delete-all-students" onClick={() => setDelAllOpen(false)}>
+              Batal
+            </Button>
+            <Button
+              data-testid="confirm-delete-all-students"
+              onClick={delAllStudents}
+              className="bg-red-500 hover:bg-red-600"
+            >
+              <Trash2 className="h-4 w-4" /> Hapus Semua
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Batch students dialog */}
       <Dialog open={batchOpen} onOpenChange={setBatchOpen}>
